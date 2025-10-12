@@ -1,2 +1,3 @@
 # hola
-yet another mdns resolver/querier
+
+The mdns querier that you have yet to see
