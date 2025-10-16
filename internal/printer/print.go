@@ -37,9 +37,9 @@ func PrintCompactTransaction(b *strings.Builder, msg MessageInfo) {
 }
 
 func PrintQueryResponseLine(b *strings.Builder, q QueryLineInfo, r ResponseLineInfo) {
-	PrintQueryLine(b, q)
+	PrintQueryHeader(b, q)
 	b.WriteString(cText(" :: "))
-	PrintResponseLine(b, r)
+	PrintResponseHeader(b, r)
 	b.WriteString("\n")
 }
 
@@ -48,7 +48,7 @@ type QueryLineInfo struct {
 	QType string
 }
 
-func PrintQueryLine(b *strings.Builder, i QueryLineInfo) {
+func PrintQueryHeader(b *strings.Builder, i QueryLineInfo) {
 	b.WriteString(cKeyword("QUERY"))
 	b.WriteString(" ")
 	b.WriteString(cValue(i.Name))
@@ -64,7 +64,7 @@ type ResponseLineInfo struct {
 	Elapsed     time.Duration
 }
 
-func PrintResponseLine(b *strings.Builder, i ResponseLineInfo) {
+func PrintResponseHeader(b *strings.Builder, i ResponseLineInfo) {
 	b.WriteString(cKeyword("RESPONSE"))
 
 	if i.IsTruncated {

@@ -100,7 +100,7 @@ func Query(cfg *QueryConfig) {
 	// Subscribe to messages
 	msgCh := c.Subscribe()
 
-	p := printer.NewPrinter()
+	p := printer.NewPrinter(os.Stdout)
 
 	// Create DNS message
 	msg := new(dns.Msg)
@@ -109,18 +109,19 @@ func Query(cfg *QueryConfig) {
 	p.SetQuestion(question)
 
 	// Send query
-	fmt.Printf("Querying %s %s...\n", cfg.Name, cfg.QType)
 	if err := c.Query(msg); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: Failed to send query: %v\n", err)
 		os.Exit(1)
 	}
 	start := time.Now()
+	p.PrintQueryHeaderSpinner()
 
 	// Setup signal handling
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 
 	// Listen for responses
+	firstPrint := true
 loop:
 	for {
 		select {
@@ -130,8 +131,12 @@ loop:
 				return
 			}
 
+			if !msg.Response {
+				continue
+			}
+
 			// Filter responses that match the question
-			var found bool
+			var found bool = false
 			for _, ans := range msg.Answer {
 				if ans.Header().Name == question.Name &&
 					ans.Header().Rrtype == question.Qtype {
@@ -141,13 +146,19 @@ loop:
 			}
 
 			if found {
+				if !firstPrint {
+					fmt.Print("\n\n")
+				}
+				firstPrint = false
+
 				info := printer.ResponseExtraInfo{
 					IsUnicast: false, // TODO: Determine if unicast
 					SourceIP:  "",    // TODO: Get source IP
 					Elapsed:   time.Since(start),
 				}
 				p.SetResponse(msg, info)
-				fmt.Printf("%s\n", p.BuildCompact())
+				p.PrintResponse()
+				fmt.Print("\n")
 
 				if cfg.OneShot || cfg.Terminate {
 					break loop
