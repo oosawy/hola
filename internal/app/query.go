@@ -6,8 +6,10 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/miekg/dns"
+	"github.com/oosawy/hola/internal/printer"
 	"github.com/oosawy/simplemdns"
 )
 
@@ -98,9 +100,13 @@ func Query(cfg *QueryConfig) {
 	// Subscribe to messages
 	msgCh := c.Subscribe()
 
+	p := printer.NewPrinter()
+
 	// Create DNS message
 	msg := new(dns.Msg)
 	msg.Question = []dns.Question{question}
+
+	p.SetQuestion(question)
 
 	// Send query
 	fmt.Printf("Querying %s %s...\n", cfg.Name, cfg.QType)
@@ -108,6 +114,7 @@ func Query(cfg *QueryConfig) {
 		fmt.Fprintf(os.Stderr, "Error: Failed to send query: %v\n", err)
 		os.Exit(1)
 	}
+	start := time.Now()
 
 	// Setup signal handling
 	sigCh := make(chan os.Signal, 1)
@@ -123,20 +130,29 @@ loop:
 				return
 			}
 
-			// Print matching answers
+			// Filter responses that match the question
 			var found bool
 			for _, ans := range msg.Answer {
 				if ans.Header().Name == question.Name &&
 					ans.Header().Rrtype == question.Qtype {
-					fmt.Printf("\nReceived answer:\n")
-					fmt.Printf("%s\n", ans.String())
 					found = true
+					break
 				}
 			}
 
-			if found && (cfg.OneShot || cfg.Terminate) {
-				break loop
-			} // else keep listening
+			if found {
+				info := printer.ResponseExtraInfo{
+					IsUnicast: false, // TODO: Determine if unicast
+					SourceIP:  "",    // TODO: Get source IP
+					Elapsed:   time.Since(start),
+				}
+				p.SetResponse(msg, info)
+				fmt.Printf("%s\n", p.BuildCompact())
+
+				if cfg.OneShot || cfg.Terminate {
+					break loop
+				} // else keep listening
+			}
 
 		case <-sigCh:
 			fmt.Println("\nInterrupted")
