@@ -61,6 +61,8 @@ type ResponseLineInfo struct {
 	IsTruncated bool
 	IsUnicast   bool
 	SourceIP    string
+	SourcePort  uint16
+	Interface   string
 	Elapsed     time.Duration
 }
 
@@ -79,6 +81,14 @@ func PrintResponseHeader(b *strings.Builder, i ResponseLineInfo) {
 	if i.SourceIP != "" {
 		b.WriteString(cText(" from "))
 		b.WriteString(cInfo(i.SourceIP))
+		if i.SourcePort != 0 {
+			b.WriteString(cText(":"))
+			b.WriteString(cAlert(fmt.Sprintf("%d", i.SourcePort)))
+		}
+	}
+	if i.Interface != "" {
+		b.WriteString(cText(" on "))
+		b.WriteString(cInfo(i.Interface))
 	}
 
 	if i.Elapsed != 0 {

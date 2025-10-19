@@ -98,13 +98,17 @@ func Query(cfg *QueryConfig) {
 	}
 
 	// Subscribe to messages
-	msgCh := c.Subscribe()
+	respCh := c.Subscribe()
 
 	p := printer.NewPrinter(os.Stdout)
 
 	// Create DNS message
 	msg := new(dns.Msg)
 	msg.Question = []dns.Question{question}
+
+	if cfg.OneShot {
+		msg.Id = dns.Id()
+	}
 
 	p.SetQuestion(question)
 
@@ -125,11 +129,13 @@ func Query(cfg *QueryConfig) {
 loop:
 	for {
 		select {
-		case msg, ok := <-msgCh:
+		case resp, ok := <-respCh:
 			if !ok {
 				fmt.Println("\nClient closed")
 				return
 			}
+
+			msg := resp.Msg()
 
 			if !msg.Response {
 				continue
@@ -152,11 +158,9 @@ loop:
 				firstPrint = false
 
 				info := printer.ResponseExtraInfo{
-					IsUnicast: false, // TODO: Determine if unicast
-					SourceIP:  "",    // TODO: Get source IP
-					Elapsed:   time.Since(start),
+					Elapsed: time.Since(start),
 				}
-				p.SetResponse(msg, info)
+				p.SetResponse(resp, info)
 				p.PrintResponse()
 				fmt.Print("\n")
 
