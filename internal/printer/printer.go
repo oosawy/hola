@@ -33,7 +33,7 @@ func NewPrinter(w io.Writer) *Printer {
 func (p *Printer) PrintQueryHeader() {
 	var b strings.Builder
 	PrintQueryHeader(&b, p.info.Question)
-	b.WriteString(" :: ")
+	b.WriteString(" ")
 	fmt.Fprint(p.out, b.String())
 }
 

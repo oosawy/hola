@@ -69,7 +69,15 @@ func Query(cfg *QueryConfig) (err error) {
 		return fmt.Errorf("failed to send query: %w", err)
 	}
 	start := time.Now()
-	p.PrintQueryHeaderSpinner()
+
+	// Whether expecting a single response
+	singleMode := cfg.OneShot || cfg.Terminate
+	// Print header with spinner if single mode as expecting single response
+	if singleMode {
+		p.PrintQueryHeaderSpinner()
+	} else {
+		p.PrintQueryHeader()
+	}
 
 	// Track first output; insert blank lines before subsequent prints
 	firstPrint := true
@@ -93,7 +101,7 @@ func Query(cfg *QueryConfig) (err error) {
 		}
 
 		if found {
-			if !firstPrint {
+			if !firstPrint || !singleMode {
 				fmt.Print("\n\n")
 			} else {
 				firstPrint = false
