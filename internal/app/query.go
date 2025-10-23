@@ -1,16 +1,13 @@
 package app
 
 import (
+	"context"
 	"fmt"
-	"net"
 	"os"
-	"os/signal"
-	"syscall"
 	"time"
 
 	"github.com/miekg/dns"
 	"github.com/oosawy/hola/internal/printer"
-	"github.com/oosawy/simplemdns"
 )
 
 type QueryConfig struct {
@@ -23,70 +20,22 @@ type QueryConfig struct {
 	Terminate bool
 }
 
-func Query(cfg *QueryConfig) {
+func Query(cfg *QueryConfig) (err error) {
 	// Parse query type
 	qtype := dns.StringToType[cfg.QType]
 	if qtype == 0 {
-		fmt.Fprintf(os.Stderr, "Error: Invalid query type: %s\n", cfg.QType)
-		os.Exit(1)
+		return fmt.Errorf("invalid query type: %s", cfg.QType)
 	}
 
-	// Determine IP version
-	ipVersion := simplemdns.IPv4AndIPv6
-	if cfg.UseIPv4 && cfg.UseIPv6 {
-		fmt.Fprintf(os.Stderr, "Error: Cannot specify both -4 and -6\n")
-		os.Exit(1)
-	}
-	if cfg.UseIPv4 {
-		ipVersion = simplemdns.IPv4
-	} else if cfg.UseIPv6 {
-		ipVersion = simplemdns.IPv6
-	} // else if neither is set, keep it as IPv4AndIPv6
-
-	// Parse interfaces
-	var ifaces []net.Interface
-	if len(cfg.Ifaces) > 0 {
-		allIfaces, err := net.Interfaces()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error: Failed to get interfaces: %v\n", err)
-			os.Exit(1)
-		}
-
-		ifaceMap := make(map[string]net.Interface)
-		for _, iface := range allIfaces {
-			ifaceMap[iface.Name] = iface
-		}
-
-		for _, name := range cfg.Ifaces {
-			iface, ok := ifaceMap[name]
-			if !ok {
-				fmt.Fprintf(os.Stderr, "Warn: Interface not found: %s\n", name)
-			}
-			ifaces = append(ifaces, iface)
-		}
-	} // else leave ifaces nil to use all available multicast interfaces
-
-	// Determine bind strategy
-	// As per RFC 6762, the full-compliant mDNS querier MUST bind to port 5353
-	// besides the simple resolver that sends one-shot queries MUST NOT.
-	// Note: hola query is not yet a full-compliant mDNS querier.
-	bindStrategy := simplemdns.BindMDNSPort
-	if cfg.OneShot {
-		bindStrategy = simplemdns.BindZeroAddr
-	}
-
-	// Create client options
-	opts := simplemdns.ClientOptions{
-		IPVersion:  ipVersion,
-		BindTo:     bindStrategy,
-		Interfaces: ifaces,
-	}
-
-	// Create client
-	c, err := simplemdns.NewClient(opts)
+	// Create client using shared factory
+	c, err := NewClient(ClientConfig{
+		Ifaces:  cfg.Ifaces,
+		UseIPv4: cfg.UseIPv4,
+		UseIPv6: cfg.UseIPv6,
+		OneShot: cfg.OneShot,
+	})
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: Failed to create client: %v\n", err)
-		os.Exit(1)
+		return fmt.Errorf("failed to create client: %w", err)
 	}
 	defer c.Close()
 
@@ -96,9 +45,6 @@ func Query(cfg *QueryConfig) {
 		Qtype:  qtype,
 		Qclass: dns.ClassINET,
 	}
-
-	// Subscribe to messages
-	respCh := c.Subscribe()
 
 	p := printer.NewPrinter(os.Stdout)
 
@@ -110,68 +56,61 @@ func Query(cfg *QueryConfig) {
 		msg.Id = dns.Id()
 	}
 
+	// Subscribe to responses
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	respCh := c.ResponsesFor(ctx, question)
+
+	// Prepare printer with question
 	p.SetQuestion(question)
 
 	// Send query
 	if err := c.Query(msg); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: Failed to send query: %v\n", err)
-		os.Exit(1)
+		return fmt.Errorf("failed to send query: %w", err)
 	}
 	start := time.Now()
 	p.PrintQueryHeaderSpinner()
 
-	// Setup signal handling
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	// Track first output; insert blank lines before subsequent prints
+	firstPrint := true
 
 	// Listen for responses
-	firstPrint := true
-loop:
-	for {
-		select {
-		case resp, ok := <-respCh:
-			if !ok {
-				fmt.Println("\nClient closed")
-				return
+	for resp := range respCh {
+		msg := resp.Msg()
+
+		if !msg.Response {
+			continue
+		}
+
+		// Filter responses that match the question
+		var found bool = false
+		for _, ans := range msg.Answer {
+			if ans.Header().Name == question.Name &&
+				ans.Header().Rrtype == question.Qtype {
+				found = true
+				break
 			}
+		}
 
-			msg := resp.Msg()
-
-			if !msg.Response {
-				continue
-			}
-
-			// Filter responses that match the question
-			var found bool = false
-			for _, ans := range msg.Answer {
-				if ans.Header().Name == question.Name &&
-					ans.Header().Rrtype == question.Qtype {
-					found = true
-					break
-				}
-			}
-
-			if found {
-				if !firstPrint {
-					fmt.Print("\n\n")
-				}
+		if found {
+			if !firstPrint {
+				fmt.Print("\n\n")
+			} else {
 				firstPrint = false
-
-				info := printer.ResponseExtraInfo{
-					Elapsed: time.Since(start),
-				}
-				p.SetResponse(resp, info)
-				p.PrintResponse()
-				fmt.Print("\n")
-
-				if cfg.OneShot || cfg.Terminate {
-					break loop
-				} // else keep listening
 			}
 
-		case <-sigCh:
-			fmt.Println("\nInterrupted")
-			return
+			info := printer.ResponseExtraInfo{
+				Elapsed: time.Since(start),
+			}
+			p.SetResponse(resp, info)
+			p.PrintResponse()
+			fmt.Print("\n")
+
+			if cfg.OneShot || cfg.Terminate {
+				return
+			} // else keep listening
 		}
 	}
+
+	return
 }

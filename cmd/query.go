@@ -34,7 +34,7 @@ Examples:
 	hola query --oneshot printer.local
 `,
 	Args: cobra.RangeArgs(1, 2),
-	Run: func(cmd *cobra.Command, args []string) {
+	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
 		qtype := "A"
 		if len(args) > 1 {
@@ -57,7 +57,7 @@ Examples:
 			Terminate: terminate,
 		}
 
-		app.Query(cfg)
+		return app.Query(cfg)
 	},
 }
 
