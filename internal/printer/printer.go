@@ -116,16 +116,16 @@ type ResponseExtraInfo struct {
 	Elapsed time.Duration
 }
 
-func (p *Printer) SetResponse(packet simplemdns.MdnsPacket, info ResponseExtraInfo) {
-	msg := packet.Msg()
+func (p *Printer) SetResponse(resp simplemdns.MdnsResponse, info ResponseExtraInfo) {
+	msg := resp.Msg()
 
-	multicast := packet.Destination().IsMulticast()
+	multicast := resp.Destination().IsMulticast()
 	// treat it as multicast if the destination is zero value
-	if packet.Destination() == (netip.Addr{}) {
+	if resp.Destination() == (netip.Addr{}) {
 		multicast = true
 	}
 
-	source := packet.Source()
+	source := resp.Source()
 	// print source port only if it's not the mDNS port; almost never happens
 	var sourcePort uint16
 	if source.Port() != mdnsPort {
@@ -137,7 +137,7 @@ func (p *Printer) SetResponse(packet simplemdns.MdnsPacket, info ResponseExtraIn
 	if source.Addr().Is4() {
 		ifaces, _ := net.Interfaces()
 		for _, iface := range ifaces {
-			if iface.Index == packet.Interface() {
+			if iface.Index == resp.Interface() {
 				ifaceName = iface.Name
 				break
 			}
